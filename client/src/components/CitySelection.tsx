@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, MapPin, ArrowLeft, Check, Compass, Globe, Sparkles } from "lucide-react";
+import { Search, ArrowLeft, Check, Compass, Globe, Sparkles, AlertTriangle } from "lucide-react";
 import type { City } from "@shared/schema";
 
 interface CitySelectionProps {
   cities: City[];
   isLoading: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   onSelectCity: (city: City) => void;
   onBack: () => void;
 }
@@ -13,6 +15,8 @@ interface CitySelectionProps {
 export function CitySelection({
   cities,
   isLoading,
+  isError = false,
+  onRetry,
   onSelectCity,
   onBack,
 }: CitySelectionProps) {
@@ -83,6 +87,23 @@ export function CitySelection({
             Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="h-44 rounded-[2.5rem] bg-muted/30 animate-pulse" />
             ))
+          ) : isError ? (
+            /* Previously a failed request left an indefinite empty list. */
+            <div className="py-24 text-center">
+              <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6">
+                <AlertTriangle className="w-8 h-8 text-primary" />
+              </div>
+              <h3 className="text-xl font-serif text-foreground">We couldn't reach the trail</h3>
+              <p className="text-sm font-sans text-muted-foreground/60 mt-2 mb-8">
+                The city catalogue is unavailable right now.
+              </p>
+              <button
+                onClick={onRetry}
+                className="px-8 py-4 bg-foreground text-white rounded-full font-black text-[10px] uppercase tracking-[0.2em] shadow-luxury active:scale-95 transition-transform"
+              >
+                Try Again
+              </button>
+            </div>
           ) : filteredCities.length > 0 ? (
             filteredCities.map((city, index) => {
               const isSelected = selectedCity?.id === city.id;
@@ -95,6 +116,7 @@ export function CitySelection({
                   viewport={{ once: true }}
                   transition={{ delay: index * 0.1, duration: 0.8, ease: "easeOut" }}
                   onClick={() => setSelectedCity(city)}
+                  aria-pressed={isSelected}
                   className={`relative group w-full text-left rounded-[2.5rem] border-2 transition-all duration-700 overflow-hidden ${
                     isSelected
                       ? "border-primary bg-primary/5 shadow-2xl scale-[1.02]"

@@ -6,8 +6,20 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useTrip } from "@/contexts/TripContext";
 import { CATEGORIES, type CategoryType } from "@shared/schema";
 import { CategoryFilters } from "@/components/CategoryFilters";
+import { SmartImage } from "@/components/SmartImage";
 import { useQuery } from "@tanstack/react-query";
 import { type Location } from "@shared/schema";
+
+// Module-level so it is not recreated on every render.
+function inferCategoryFromTitle(title?: string): CategoryType {
+  const t = (title || "").toLowerCase();
+  if (t.includes("fort") || t.includes("palace") || t.includes("jantar") || t.includes("hawa") || t.includes("monument") || t.includes("museum")) return "history";
+  if (t.includes("dinner") || t.includes("lunch") || t.includes("restaurant") || t.includes("food") || t.includes("chowk")) return "food";
+  if (t.includes("bazaar") || t.includes("market") || t.includes("mall") || t.includes("shopping")) return "shopping";
+  if (t.includes("garden") || t.includes("circle") || t.includes("park")) return "nature";
+  if (t.includes("temple") || t.includes("spiritual") || t.includes("gate")) return "culture";
+  return "popular";
+}
 
 export default function ItineraryPage() {
   const navigate = useNavigate();
@@ -26,32 +38,41 @@ export default function ItineraryPage() {
 
   const { data: dbLocations = [] } = useQuery<Location[]>({
     queryKey: ["/api/locations", { cityId: city?.id }],
-    queryFn: async () => {
-      const res = await fetch(`/api/locations?cityId=${city?.id}`);
-      if (!res.ok) throw new Error("Failed to fetch locations");
-      return res.json();
-    },
     enabled: !!city,
   });
 
-  if (!city) {
-    return <Navigate to="/cities" replace />;
-  }
+  /**
+   * The visible list is category-filtered, so its indexes do not line up with
+   * the stored day plan. Reordering by the filtered index used to move the
+   * wrong stop; resolve both positions by title against the real plan instead.
+   */
+  const handleMoveStop = (
+    dayIndex: number,
+    visibleIndex: number,
+    stopTitle: string,
+    direction: "up" | "down"
+  ) => {
+    const realStops = dayPlan[dayIndex]?.stops;
+    if (!realStops) return;
 
-  const handleMoveStop = (dayIndex: number, stopIndex: number, direction: "up" | "down") => {
-    const toIndex = direction === "up" ? stopIndex - 1 : stopIndex + 1;
-    reorderStops(dayIndex, stopIndex, toIndex);
+    const from = realStops.findIndex(s => s.title === stopTitle);
+    if (from < 0) return;
+
+    if (!selectedCategory) {
+      reorderStops(dayIndex, from, direction === "up" ? from - 1 : from + 1);
+      return;
+    }
+
+    // With a filter on, step over hidden stops to the neighbouring visible one.
+    const visible = activeVisibleStops[dayIndex] ?? [];
+    const neighbourTitle = visible[direction === "up" ? visibleIndex - 1 : visibleIndex + 1]?.title;
+    if (!neighbourTitle) return;
+
+    const to = realStops.findIndex(s => s.title === neighbourTitle);
+    if (to < 0) return;
+
+    reorderStops(dayIndex, from, to);
   };
-
-  function inferCategoryFromTitle(title?: string): CategoryType {
-    const t = (title || "").toLowerCase();
-    if (t.includes("fort") || t.includes("palace") || t.includes("jantar") || t.includes("hawa") || t.includes("monument") || t.includes("museum")) return "history";
-    if (t.includes("dinner") || t.includes("lunch") || t.includes("restaurant") || t.includes("food") || t.includes("chowk")) return "food";
-    if (t.includes("bazaar") || t.includes("market") || t.includes("mall") || t.includes("shopping")) return "shopping";
-    if (t.includes("garden") || t.includes("circle") || t.includes("park")) return "nature";
-    if (t.includes("temple") || t.includes("spiritiual") || t.includes("gate")) return "culture";
-    return "popular";
-  }
 
   const filteredDayPlan = useMemo(() => {
     if (!selectedCategory || !dayPlan) return dayPlan || [];
@@ -89,6 +110,15 @@ export default function ItineraryPage() {
   }, [isCustomMode, filteredDayPlan, filteredCustomItin, filteredAIPlans, selectedCategory]);
 
   const activePlan = isCustomMode ? filteredDayPlan : filteredAIPlans;
+  // Per-day visible stop lists, used to translate filtered indexes back.
+  const activeVisibleStops = useMemo(
+    () => activePlan.map(d => d.stops as { title?: string; name?: string }[]),
+    [activePlan]
+  );
+
+  if (!city) {
+    return <Navigate to="/cities" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FDFBF7] pb-48 selection:bg-primary/20">
@@ -123,7 +153,7 @@ export default function ItineraryPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-black text-accent uppercase tracking-widest bg-accent/10 px-3 py-1 rounded-full">{city.name}</span>
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">• {activePlan.length} Chapters</span>
+              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">• {activePlan.filter(d => d.stops.length > 0).length} Chapters</span>
             </div>
           </motion.div>
 
@@ -203,11 +233,10 @@ export default function ItineraryPage() {
                             {/* Location photo banner */}
                             {dbMatch?.imageUrl && (
                               <div className="relative h-36 overflow-hidden">
-                                <img
+                                <SmartImage
                                   src={dbMatch.imageUrl}
                                   alt={stopTitle}
                                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                  loading="lazy"
                                 />
                                 <div className="absolute inset-0 bg-gradient-to-t from-foreground/60 via-transparent to-transparent" />
                                 {/* Time badge on the image */}
@@ -232,12 +261,12 @@ export default function ItineraryPage() {
                                 {isCustomMode && (
                                   <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                                     {idx > 0 && (
-                                      <button onClick={() => handleMoveStop(dayIdx, idx, "up")} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors"><ArrowUp className="w-3.5 h-3.5" /></button>
+                                      <button aria-label={`Move ${stopTitle} earlier`} onClick={() => handleMoveStop(dayIdx, idx, stopTitle, "up")} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors"><ArrowUp className="w-3.5 h-3.5" /></button>
                                     )}
                                     {idx < day.stops.length - 1 && (
-                                      <button onClick={() => handleMoveStop(dayIdx, idx, "down")} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors"><ArrowDown className="w-3.5 h-3.5" /></button>
+                                      <button aria-label={`Move ${stopTitle} later`} onClick={() => handleMoveStop(dayIdx, idx, stopTitle, "down")} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors"><ArrowDown className="w-3.5 h-3.5" /></button>
                                     )}
-                                    <button onClick={() => removeLocation(stopTitle)} className="p-2 hover:bg-primary/10 rounded-full text-muted-foreground hover:text-primary transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                                    <button aria-label={`Remove ${stopTitle}`} onClick={() => removeLocation(stopTitle)} className="p-2 hover:bg-primary/10 rounded-full text-muted-foreground hover:text-primary transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                                   </div>
                                 )}
                               </div>
@@ -300,7 +329,7 @@ export default function ItineraryPage() {
                       <div key={`gem-${idx}`} className="flex items-center gap-6 p-0 bg-white rounded-3xl border border-secondary/5 group hover:border-secondary/20 transition-all overflow-hidden">
                         {stop.imageUrl ? (
                           <div className="w-20 h-20 shrink-0 overflow-hidden bg-muted">
-                            <img src={stop.imageUrl} alt={stop.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
+                            <SmartImage src={stop.imageUrl} alt={stop.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                           </div>
                         ) : (
                           <div className="w-20 h-20 shrink-0 bg-secondary/10 flex items-center justify-center text-secondary font-black text-xl rounded-l-3xl">{idx + 1}</div>
