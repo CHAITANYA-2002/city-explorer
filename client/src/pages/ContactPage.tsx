@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const WHATSAPP_NUMBER = "919999999999"; // placeholder — replace with real WhatsApp business number
-const EMAIL = "chaitanya100502@gmail.com";
+// Set VITE_WHATSAPP_NUMBER / VITE_CONTACT_EMAIL at build time to override.
+const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || "919999999999";
+const EMAIL = import.meta.env.VITE_CONTACT_EMAIL || "chaitanya100502@gmail.com";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function ContactPage() {
   const navigate = useNavigate();
@@ -28,27 +30,50 @@ export default function ContactPage() {
   const update = (field: string, value: string) =>
     setForm(prev => ({ ...prev, [field]: value }));
 
-  /* ── Send via mailto (emails land at chaitanya100502@gmail.com) ── */
-  const handleSubmit = async (e: React.FormEvent) => {
+  /* ── Hand the message to the visitor's mail client ──
+     There is no mail backend, so this opens a pre-filled draft and the UI
+     says exactly that rather than claiming delivery. */
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.email || !form.message) {
-      toast({ title: "Missing Fields", description: "Please fill in all required fields." });
+
+    const name = form.name.trim();
+    const email = form.email.trim();
+    const message = form.message.trim();
+
+    if (!name || !email || !message) {
+      toast({
+        title: "Missing Fields",
+        description: "Please fill in all required fields.",
+        variant: "destructive",
+      });
       return;
     }
+    if (!EMAIL_RE.test(email)) {
+      toast({
+        title: "Check Your Email",
+        description: "That address doesn't look right.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsSending(true);
 
-    // Compose mailto link
-    const subject = encodeURIComponent(form.subject || `CityTrail Contact from ${form.name}`);
-    const body = encodeURIComponent(
-      `Name: ${form.name}\nEmail: ${form.email}\n\n${form.message}`
+    const subject = encodeURIComponent(
+      form.subject.trim() || `CityTrail Contact from ${name}`
     );
-    window.open(`mailto:${EMAIL}?subject=${subject}&body=${body}`, "_self");
+    const body = encodeURIComponent(
+      `Name: ${name}\nEmail: ${email}\n\n${message}`
+    );
+    // location.href keeps the SPA mounted; window.open(..., "_self") unloaded it.
+    window.location.href = `mailto:${EMAIL}?subject=${subject}&body=${body}`;
 
-    // Simulate a small delay so user sees progress
-    await new Promise(r => setTimeout(r, 800));
     setIsSending(false);
     setSent(true);
-    toast({ title: "Message Sent!", description: "We'll get back to you shortly." });
+    toast({
+      title: "Draft Opened",
+      description: "Send the message from your mail app to reach us.",
+    });
   };
 
   /* ── Open WhatsApp pre-filled chat ── */
@@ -75,6 +100,7 @@ export default function ContactPage() {
             whileHover={{ x: -5 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => navigate(-1)}
+            aria-label="Go back"
             className="absolute top-8 left-6 w-12 h-12 rounded-2xl flex items-center justify-center transition-all"
             style={{
               background: "rgba(255,255,255,0.08)",
@@ -206,9 +232,10 @@ export default function ContactPage() {
                   <div className="w-20 h-20 rounded-full bg-[#25D366]/10 flex items-center justify-center">
                     <CheckCircle2 className="w-10 h-10 text-[#25D366]" />
                   </div>
-                  <h3 className="font-serif text-2xl italic text-foreground">Message Sent!</h3>
+                  <h3 className="font-serif text-2xl italic text-foreground">Draft Ready</h3>
                   <p className="text-sm text-muted-foreground italic max-w-xs">
-                    Thank you for reaching out. We'll respond to <strong>{form.email}</strong> shortly.
+                    Your mail app should be open with the message prepared. Send it
+                    there and we'll reply to <strong>{form.email}</strong> shortly.
                   </p>
                   <div className="flex gap-3 mt-4">
                     <button
@@ -327,7 +354,7 @@ export default function ContactPage() {
                       ) : (
                         <>
                           <Send className="w-3.5 h-3.5" />
-                          Send via Email
+                          Compose Email
                         </>
                       )}
                     </motion.button>
@@ -347,7 +374,7 @@ export default function ContactPage() {
                   </div>
 
                   <p className="text-[9px] text-center text-muted-foreground/50 italic mt-1">
-                    Email messages are sent to {EMAIL} · WhatsApp opens a direct chat
+                    Opens a pre-filled draft to {EMAIL} in your mail app · WhatsApp opens a direct chat
                   </p>
                 </form>
               )}

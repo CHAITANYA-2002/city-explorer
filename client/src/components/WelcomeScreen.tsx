@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Compass, ArrowRight, Sparkles, Globe, MessageCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { SmartImage } from "@/components/SmartImage";
 
 interface WelcomeScreenProps {
   onGetStarted: () => void;
@@ -25,9 +26,10 @@ export function WelcomeScreen({ onGetStarted }: WelcomeScreenProps) {
         transition={{ duration: 2.5, ease: [0.19, 1, 0.22, 1] }}
         className="absolute inset-0 z-0"
       >
-        <img
+        <SmartImage
           src={HERO_IMAGES[0]}
           alt="Jaipur — The Pink City"
+          loading="eager"
           className="absolute inset-0 w-full h-full object-cover"
         />
         {/* Multi-layer gradient for cinematic look */}
@@ -45,7 +47,7 @@ export function WelcomeScreen({ onGetStarted }: WelcomeScreenProps) {
         className="absolute top-8 right-8 z-10 hidden sm:block"
       >
         <div className="w-32 h-44 rounded-[2rem] overflow-hidden border-2 border-white/20 shadow-2xl rotate-3">
-          <img
+          <SmartImage
             src={HERO_IMAGES[1]}
             alt="Amber Fort"
             className="w-full h-full object-cover"
