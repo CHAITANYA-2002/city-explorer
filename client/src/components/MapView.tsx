@@ -656,8 +656,12 @@ export function MapView({
       <MapContainer center={initialCenter} zoom={13} className="h-full w-full" zoomControl={false}>
         <MapEvents onMoveEnd={handleMoveEnd} mapRef={mapRef} />
         <TileLayer
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          attribution="&copy; OpenStreetMap"
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          maxZoom={19}
+          // OpenStreetMap rejects tile requests without a Referer, and Helmet
+          // turns the header off for the rest of the app.
+          referrerPolicy="strict-origin-when-cross-origin"
           className="heritage-tiles"
         />
         <ChangeView center={mapTarget.center} zoom={mapTarget.zoom} force={!!externalSelectedLoc} />
