@@ -7,6 +7,7 @@ import { rm, readFile } from "fs/promises";
 const allowlist = [
   "@google/generative-ai",
   "axios",
+  "compression",
   "connect-pg-simple",
   "cors",
   "date-fns",
@@ -15,6 +16,7 @@ const allowlist = [
   "express",
   "express-rate-limit",
   "express-session",
+  "helmet",
   "jsonwebtoken",
   "memorystore",
   "multer",
@@ -49,6 +51,7 @@ async function buildAll() {
   await esbuild({
     entryPoints: ["server/index.ts"],
     platform: "node",
+    target: "node20",
     bundle: true,
     format: "cjs",
     outfile: "dist/index.cjs",
@@ -56,7 +59,9 @@ async function buildAll() {
       "process.env.NODE_ENV": '"production"',
     },
     minify: true,
-    external: externals,
+    // "vite" and "./vite" are dev-only; keeping them external stops the whole
+    // dev server (and its dependency tree) from landing in the prod bundle.
+    external: [...externals, "vite", "./vite"],
     logLevel: "info",
   });
 }
