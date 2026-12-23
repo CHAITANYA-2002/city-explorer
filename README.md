@@ -26,7 +26,11 @@
 
 > Use the app to pick a city (Jaipur), choose "Explore on my own" or "Create itinerary", search places, filter by categories, and press **Create My Itinerary** to generate a day-wise plan.
 
-_Screenshots: add real captures here (the original prompt transcripts live in `attached_assets/`)._
+| Home | Map | Itinerary |
+| --- | --- | --- |
+| ![Home screen with Hawa Mahal](.github/screenshots/home.jpg) | ![Map of Jaipur with place markers](.github/screenshots/map.jpg) | ![Day-wise itinerary](.github/screenshots/itinerary.jpg) |
+
+_Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors._
 
 ---
 
