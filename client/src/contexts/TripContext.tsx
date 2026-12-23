@@ -1,13 +1,22 @@
-
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
 import type { City, Location, CategoryType } from "@shared/schema";
 
 export type ExploreMode = "map" | "itinerary" | "custom";
 
+export interface PlannedStop {
+  title: string;
+  description?: string;
+  type?: string;
+  time?: string;
+  area?: string;
+  notes?: string;
+  duration?: number;
+}
+
 export interface PlannedDay {
   day: number;
   title: string;
-  stops: any[]; // ItineraryStop-like structure
+  stops: PlannedStop[];
   overview?: string;
 }
 
@@ -31,7 +40,7 @@ interface TripContextType extends TripState {
   setDayPlan: (plan: PlannedDay[]) => void;
   setSelectedCategory: (cat: CategoryType | null) => void;
   setUserLocation: (loc: [number, number] | null) => void;
-  
+
   // High-level actions
   addLocation: (loc: Location, day?: number) => void;
   removeLocation: (locationName: string) => void;
@@ -41,37 +50,78 @@ interface TripContextType extends TripState {
 
 const TripContext = createContext<TripContextType | undefined>(undefined);
 
-export function TripProvider({ children }: { children: React.ReactNode }) {
-  // Initialization from sessionStorage
-  const [state, setState] = useState<TripState>(() => {
-    const savedCity = sessionStorage.getItem("selectedCity");
-    const savedDays = sessionStorage.getItem("tripDays");
-    const savedExploreMode = sessionStorage.getItem("exploreMode");
-    const savedCustomItin = sessionStorage.getItem("customItinerary");
-    const savedDayPlan = sessionStorage.getItem("dayPlan");
-    const savedInterests = sessionStorage.getItem("tripInterests");
+const STORAGE_KEYS = {
+  city: "selectedCity",
+  days: "tripDays",
+  exploreMode: "exploreMode",
+  customItinerary: "customItinerary",
+  dayPlan: "dayPlan",
+  interests: "tripInterests",
+} as const;
 
-    return {
-      city: savedCity ? JSON.parse(savedCity) : null,
-      days: savedDays ? Number(savedDays) : null,
-      interests: savedInterests ? JSON.parse(savedInterests) : [],
-      exploreMode: (savedExploreMode as ExploreMode) || "map",
-      customItinerary: savedCustomItin ? JSON.parse(savedCustomItin) : [],
-      dayPlan: savedDayPlan ? JSON.parse(savedDayPlan) : [],
-      selectedCategory: null,
-      userLocation: null,
-    };
-  });
+const EXPLORE_MODES: ExploreMode[] = ["map", "itinerary", "custom"];
+
+/**
+ * sessionStorage throws in Safari private mode and when storage is disabled,
+ * and any hand-edited/stale value would crash JSON.parse on boot. Both are
+ * treated as "no saved trip" rather than a white screen.
+ */
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key: string, value: unknown) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full or unavailable — the trip just won't survive a reload.
+  }
+}
+
+function loadInitialState(): TripState {
+  const days = readStored<number | null>(STORAGE_KEYS.days, null);
+  const exploreMode = readStored<ExploreMode>(STORAGE_KEYS.exploreMode, "map");
+  const customItinerary = readStored<Location[]>(STORAGE_KEYS.customItinerary, []);
+  const dayPlan = readStored<PlannedDay[]>(STORAGE_KEYS.dayPlan, []);
+  const interests = readStored<string[]>(STORAGE_KEYS.interests, []);
+
+  return {
+    city: readStored<City | null>(STORAGE_KEYS.city, null),
+    days: typeof days === "number" && Number.isFinite(days) ? days : null,
+    interests: Array.isArray(interests) ? interests : [],
+    exploreMode: EXPLORE_MODES.includes(exploreMode) ? exploreMode : "map",
+    customItinerary: Array.isArray(customItinerary) ? customItinerary : [],
+    dayPlan: Array.isArray(dayPlan) ? dayPlan : [],
+    selectedCategory: null,
+    userLocation: null,
+  };
+}
+
+export function TripProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<TripState>(loadInitialState);
 
   // Persist to sessionStorage on state changes
   useEffect(() => {
-    if (state.city) sessionStorage.setItem("selectedCity", JSON.stringify(state.city));
-    if (state.days) sessionStorage.setItem("tripDays", String(state.days));
-    sessionStorage.setItem("exploreMode", state.exploreMode);
-    sessionStorage.setItem("customItinerary", JSON.stringify(state.customItinerary));
-    sessionStorage.setItem("dayPlan", JSON.stringify(state.dayPlan));
-    sessionStorage.setItem("tripInterests", JSON.stringify(state.interests));
-  }, [state.city, state.days, state.exploreMode, state.customItinerary, state.dayPlan, state.interests]);
+    writeStored(STORAGE_KEYS.city, state.city);
+    writeStored(STORAGE_KEYS.days, state.days);
+    writeStored(STORAGE_KEYS.exploreMode, state.exploreMode);
+    writeStored(STORAGE_KEYS.customItinerary, state.customItinerary);
+    writeStored(STORAGE_KEYS.dayPlan, state.dayPlan);
+    writeStored(STORAGE_KEYS.interests, state.interests);
+  }, [
+    state.city,
+    state.days,
+    state.exploreMode,
+    state.customItinerary,
+    state.dayPlan,
+    state.interests,
+  ]);
 
   const setCity = useCallback((city: City | null) => setState(s => ({ ...s, city })), []);
   const setDays = useCallback((days: number | null) => setState(s => ({ ...s, days })), []);
@@ -84,47 +134,83 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const addLocation = useCallback((loc: Location, day?: number) => {
     setState(s => {
-      const newCustom = [...s.customItinerary, loc];
-      let newDayPlan = [...s.dayPlan];
-      
-      if (day && day <= newDayPlan.length) {
-        newDayPlan[day-1].stops.push({
-          title: loc.name,
-          description: loc.description,
-          type: loc.category,
-        });
+      // Adding the same place twice would duplicate map markers and stops.
+      if (s.customItinerary.some(l => l.name === loc.name)) return s;
+
+      const customItinerary = [...s.customItinerary, loc];
+      const dayIndex = day !== undefined ? day - 1 : -1;
+
+      if (dayIndex < 0 || dayIndex >= s.dayPlan.length) {
+        return { ...s, customItinerary };
       }
-      
-      return { ...s, customItinerary: newCustom, dayPlan: newDayPlan };
+
+      // Copy the target day and its stops instead of pushing into state.
+      const dayPlan = s.dayPlan.map((d, i) =>
+        i === dayIndex
+          ? {
+              ...d,
+              stops: [
+                ...d.stops,
+                {
+                  title: loc.name,
+                  description: loc.description,
+                  type: loc.category,
+                },
+              ],
+            }
+          : d
+      );
+
+      return { ...s, customItinerary, dayPlan };
     });
   }, []);
 
   const removeLocation = useCallback((locationName: string) => {
-    setState(s => {
-      const newCustom = s.customItinerary.filter(l => l.name !== locationName);
-      const newDayPlan = s.dayPlan.map(d => ({
+    setState(s => ({
+      ...s,
+      customItinerary: s.customItinerary.filter(l => l.name !== locationName),
+      dayPlan: s.dayPlan.map(d => ({
         ...d,
-        stops: d.stops.filter((st: any) => st.title !== locationName)
-      }));
-      return { ...s, customItinerary: newCustom, dayPlan: newDayPlan };
-    });
+        stops: d.stops.filter(st => st.title !== locationName),
+      })),
+    }));
   }, []);
 
   const reorderStops = useCallback((dayIndex: number, fromIndex: number, toIndex: number) => {
     setState(s => {
-      const newDayPlan = [...s.dayPlan];
-      const day = { ...newDayPlan[dayIndex] };
+      const day = s.dayPlan[dayIndex];
+      if (!day) return s;
+
+      const lastIndex = day.stops.length - 1;
+      // Guard against out-of-range moves (e.g. "up" on the first stop), which
+      // would otherwise silently drop or duplicate a stop.
+      if (
+        fromIndex < 0 || fromIndex > lastIndex ||
+        toIndex < 0 || toIndex > lastIndex ||
+        fromIndex === toIndex
+      ) {
+        return s;
+      }
+
       const stops = [...day.stops];
       const [moved] = stops.splice(fromIndex, 1);
       stops.splice(toIndex, 0, moved);
-      day.stops = stops;
-      newDayPlan[dayIndex] = day;
-      return { ...s, dayPlan: newDayPlan };
+
+      return {
+        ...s,
+        dayPlan: s.dayPlan.map((d, i) => (i === dayIndex ? { ...d, stops } : d)),
+      };
     });
   }, []);
 
   const clearTrip = useCallback(() => {
-    sessionStorage.clear();
+    // Only drop this app's keys — sessionStorage.clear() would wipe anything
+    // else sharing the origin.
+    try {
+      Object.values(STORAGE_KEYS).forEach(key => sessionStorage.removeItem(key));
+    } catch {
+      // Ignore unavailable storage.
+    }
     setState({
       city: null,
       days: null,
@@ -137,8 +223,8 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  return (
-    <TripContext.Provider value={{
+  const value = useMemo<TripContextType>(
+    () => ({
       ...state,
       setCity,
       setDays,
@@ -151,11 +237,26 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
       addLocation,
       removeLocation,
       reorderStops,
-      clearTrip
-    }}>
-      {children}
-    </TripContext.Provider>
+      clearTrip,
+    }),
+    [
+      state,
+      setCity,
+      setDays,
+      setInterests,
+      setExploreMode,
+      setCustomItinerary,
+      setDayPlan,
+      setSelectedCategory,
+      setUserLocation,
+      addLocation,
+      removeLocation,
+      reorderStops,
+      clearTrip,
+    ]
   );
+
+  return <TripContext.Provider value={value}>{children}</TripContext.Provider>;
 }
 
 export function useTrip() {

@@ -472,17 +472,8 @@ export default function DayPlannerPage() {
   const navigate = useNavigate();
   const { setDayPlan, setCustomItinerary, setExploreMode, setDays, city } = useTrip();
 
-  if (!city) {
-    return <Navigate to="/cities" replace />;
-  }
-
   const { data: dbLocations = [] } = useQuery<Location[]>({
     queryKey: ["/api/locations", { cityId: city?.id }],
-    queryFn: async () => {
-      const res = await fetch(`/api/locations?cityId=${city?.id}`);
-      if (!res.ok) throw new Error("Failed to fetch locations");
-      return res.json();
-    },
     enabled: !!city,
   });
 
@@ -536,7 +527,12 @@ export default function DayPlannerPage() {
 
     const flatLocations = plan.flatMap((d) =>
       d.stops.map((stop) => {
-        const coords = COORDS[stop.title] ?? [26.9124, 75.7873];
+        // Fall back to the city centre so a stop without coordinates still
+        // renders instead of producing a NaN marker.
+        const coords = COORDS[stop.title] ?? [
+          city?.latitude ?? 26.9124,
+          city?.longitude ?? 75.7873,
+        ];
         return {
           id: `planner-${d.day}-${stop.title.replace(/\s+/g, "-")}`,
           name: stop.title,
@@ -571,6 +567,12 @@ export default function DayPlannerPage() {
 
     navigate("/map");
   };
+
+  // Redirect only after every hook above has run — an early return here would
+  // change the hook count between renders and crash React.
+  if (!city) {
+    return <Navigate to="/cities" replace />;
+  }
 
   return (
     <div className="flex flex-col h-screen bg-heritage-sand overflow-hidden">

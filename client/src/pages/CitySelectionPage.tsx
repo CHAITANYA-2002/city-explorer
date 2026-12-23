@@ -8,7 +8,7 @@ export default function CitySelectionPage() {
   const navigate = useNavigate();
   const { setCity } = useTrip();
 
-  const { data: cities = [], isLoading } = useQuery<City[]>({
+  const { data: cities = [], isLoading, isError, refetch } = useQuery<City[]>({
     queryKey: ["/api/cities"],
   });
 
@@ -16,11 +16,13 @@ export default function CitySelectionPage() {
     <CitySelection
       cities={cities}
       isLoading={isLoading}
+      isError={isError}
+      onRetry={() => refetch()}
       onSelectCity={(city) => {
         setCity(city);
         navigate("/trip");
       }}
-      onBack={() => navigate(-1)}
+      onBack={() => navigate("/")}
     />
   );
 }

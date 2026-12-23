@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Map, List, Sparkles, History as HistoryIcon, Utensils, ShoppingBag, TreePine, Landmark, Star, Gem, Calendar, Crown, Compass, Check } from "lucide-react";
-import { useTrip } from "@/contexts/TripContext";
+import { useTrip, type ExploreMode } from "@/contexts/TripContext";
 import { CATEGORIES } from "@shared/schema";
 
 interface TripPreferenceProps {
@@ -36,13 +36,16 @@ export function TripPreference({
       case "Shopping": return <ShoppingBag className={iconClass} />;
       case "Nature": return <TreePine className={iconClass} />;
       case "Culture & Experiences": return <Landmark className={iconClass} />;
+      case "Events": return <Calendar className={iconClass} />;
       case "Popular Places": return <Star className={iconClass} />;
       case "Hidden Gems": return <Gem className={iconClass} />;
       default: return <Sparkles className={iconClass} />;
     }
   };
 
-  const canContinue = exploreMode === "map" || (days !== null && exploreMode !== null);
+  // Free exploration needs no duration; guided and bespoke plans are built
+  // per-day, so a duration must be chosen first.
+  const canContinue = exploreMode === "map" || days !== null;
 
   return (
     <div className="min-h-screen bg-background flex flex-col relative overflow-hidden">
@@ -97,6 +100,8 @@ export function TripPreference({
               <button
                 key={d}
                 onClick={() => setDays(d)}
+                aria-pressed={days === d}
+                aria-label={`${d} day trip`}
                 className={`relative py-6 rounded-3xl border-2 transition-all duration-500 overflow-hidden ${
                   days === d
                     ? "border-primary bg-primary/5 shadow-luxury"
@@ -133,6 +138,7 @@ export function TripPreference({
               <button
                 key={interest.id}
                 onClick={() => toggleInterest(interest.id)}
+                aria-pressed={interests.includes(interest.id)}
                 className={`flex items-center gap-3 px-6 py-3.5 rounded-full border-2 text-xs font-black uppercase tracking-widest transition-all duration-500 ${
                   interests.includes(interest.id)
                     ? "border-accent bg-accent/5 text-accent shadow-luxury"
@@ -165,7 +171,8 @@ export function TripPreference({
             ].map((mode) => (
               <button
                 key={mode.id}
-                onClick={() => setExploreMode(mode.id as any)}
+                onClick={() => setExploreMode(mode.id as ExploreMode)}
+                aria-pressed={exploreMode === mode.id}
                 className={`group relative flex items-center gap-8 p-8 rounded-[3rem] border-2 transition-all duration-700 overflow-hidden ${
                   exploreMode === mode.id
                     ? "border-primary bg-primary/5 shadow-2xl scale-[1.02]"
@@ -203,6 +210,16 @@ export function TripPreference({
 
       {/* Premium CTA Anchor */}
       <AnimatePresence>
+        {!canContinue && (
+          <motion.p
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed bottom-16 left-8 right-8 z-[1002] text-center text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground"
+          >
+            Choose a duration to continue
+          </motion.p>
+        )}
         {canContinue && (
           <motion.div
             initial={{ y: 100, opacity: 0 }}
