@@ -1,8 +1,7 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
-import { Navigate } from "react-router-dom";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { MapView } from "@/components/MapView";
-import { useNavigate } from "react-router-dom";
 import { JAIPUR_ITINERARY, COORDS } from "@/data/jaipurItinerary";
 import { SearchBar } from "@/components/SearchBar";
 import { CategoryFilters } from "@/components/CategoryFilters";
@@ -15,6 +14,18 @@ import { CATEGORIES } from "@shared/schema";
 import { useTrip } from "@/contexts/TripContext";
 import { useToast } from "@/hooks/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
+import { isAbortError, searchExternalPlaces } from "@/lib/discovery";
+
+// Module-level so it is not recreated on every render.
+function inferCategoryFromTitle(title: string): CategoryType {
+  const t = title.toLowerCase();
+  if (t.includes("fort") || t.includes("palace") || t.includes("jantar") || t.includes("hawa") || t.includes("monument") || t.includes("museum")) return "history";
+  if (t.includes("dinner") || t.includes("lunch") || t.includes("restaurant") || t.includes("food") || t.includes("chowk")) return "food";
+  if (t.includes("bazaar") || t.includes("market") || t.includes("mall") || t.includes("shopping")) return "shopping";
+  if (t.includes("garden") || t.includes("circle") || t.includes("park")) return "nature";
+  if (t.includes("temple") || t.includes("spiritual") || t.includes("gate")) return "culture";
+  return "popular";
+}
 
 export default function MapPage() {
   const navigate = useNavigate();
@@ -23,30 +34,27 @@ export default function MapPage() {
     city, days, setDays, 
     exploreMode, setExploreMode,
     selectedCategory, setSelectedCategory,
-    addLocation, customItinerary, dayPlan
+    addLocation, removeLocation, customItinerary, dayPlan
   } = useTrip();
 
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
   const [showDaysPicker, setShowDaysPicker] = useState(false);
   const [globalDiscoveries, setGlobalDiscoveries] = useState<Location[]>([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
+  const discoveryAbortRef = useRef<AbortController | null>(null);
 
-  // Redirect if no city is selected
-  if (!city) return <Navigate to="/cities" />;
-
-  /* ---------------- DATA: fetch city locations ---------------- */
-  const { data: dbLocations = [], isLoading } = useQuery<Location[]>({
-    queryKey: ["/api/locations", { cityId: city.id }],
-    queryFn: async () => {
-      const res = await fetch(`/api/locations?cityId=${city.id}`);
-      if (!res.ok) throw new Error("Failed to fetch locations");
-      return res.json();
-    },
+  /* ---------------- DATA: fetch city locations ----------------
+     Every hook below runs unconditionally. The `if (!city)` redirect used to
+     sit above them, so clearing the trip changed the hook count mid-render and
+     React threw "rendered fewer hooks than expected". */
+  const { data: dbLocations = [], isLoading, isError, refetch } = useQuery<Location[]>({
+    queryKey: ["/api/locations", { cityId: city?.id }],
     enabled: !!city,
   });
 
   // Build combined locations list - Memoized to prevent re-render cascades
   const combinedLocations: Location[] = useMemo(() => {
+    if (!city) return [];
     const locationsMap = new Map<string, Location>();
 
     // Add database locations first
@@ -106,108 +114,114 @@ export default function MapPage() {
     });
 
     return Array.from(locationsMap.values());
-  }, [dbLocations, days, city.id, dayPlan, customItinerary]);
+  }, [dbLocations, days, city, dayPlan, customItinerary]);
 
-  function inferCategoryFromTitle(title: string): CategoryType {
-    const t = title.toLowerCase();
-    if (t.includes("fort") || t.includes("palace") || t.includes("jantar") || t.includes("hawa") || t.includes("monument") || t.includes("museum")) return "history";
-    if (t.includes("dinner") || t.includes("lunch") || t.includes("restaurant") || t.includes("food") || t.includes("chowk")) return "food";
-    if (t.includes("bazaar") || t.includes("market") || t.includes("mall") || t.includes("shopping")) return "shopping";
-    if (t.includes("garden") || t.includes("circle") || t.includes("park")) return "nature";
-    if (t.includes("temple") || t.includes("spiritiual") || t.includes("gate")) return "culture";
-    return "popular";
-  }
-
-  const filteredList = useMemo(() => {
-    const internal = !selectedCategory ? combinedLocations : combinedLocations.filter(l => l.category === selectedCategory);
-    // Merge with global discoveries if any
-    return [...internal, ...globalDiscoveries];
+  // Discoveries are merged into the map list, not just the empty-state check.
+  const visibleLocations = useMemo(() => {
+    const internal = !selectedCategory
+      ? combinedLocations
+      : combinedLocations.filter(l => l.category === selectedCategory);
+    const seen = new Set(internal.map(l => l.name));
+    return [...internal, ...globalDiscoveries.filter(l => !seen.has(l.name))];
   }, [combinedLocations, selectedCategory, globalDiscoveries]);
 
-  const fetchGlobalDiscoveries = async (category: CategoryType) => {
-    setIsSearchingGlobal(true);
-    try {
+  const runDiscovery = useCallback(
+    async (
+      label: string,
+      options: { query: string; limit: number; viewbox?: [number, number, number, number] },
+      category: CategoryType,
+      emptyMessage: string
+    ) => {
+      // Cancel any in-flight search so a slow response cannot clobber a newer one.
+      discoveryAbortRef.current?.abort();
+      const controller = new AbortController();
+      discoveryAbortRef.current = controller;
+
+      setIsSearchingGlobal(true);
+      try {
+        const newLocs = await searchExternalPlaces(
+          { ...options, signal: controller.signal },
+          category
+        );
+        setGlobalDiscoveries(newLocs);
+        toast({
+          title: newLocs.length ? label : "Nothing Found",
+          description: newLocs.length
+            ? `Found ${newLocs.length} additional place${newLocs.length === 1 ? "" : "s"}.`
+            : emptyMessage,
+        });
+      } catch (e) {
+        if (isAbortError(e)) return;
+        console.error("Discovery error:", e);
+        toast({
+          title: "Discovery Failed",
+          description: "The place search service is unreachable. Please try again shortly.",
+          variant: "destructive",
+        });
+      } finally {
+        if (discoveryAbortRef.current === controller) {
+          discoveryAbortRef.current = null;
+          setIsSearchingGlobal(false);
+        }
+      }
+    },
+    [toast]
+  );
+
+  const fetchGlobalDiscoveries = useCallback(
+    (category: CategoryType) => {
+      if (!city) return;
       const catName = CATEGORIES.find(c => c.id === category)?.name || category;
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(catName + " in " + city.name)}&limit=12`
+      return runDiscovery(
+        "Horizons Expanded",
+        { query: `${catName} in ${city.name}`, limit: 12 },
+        category,
+        `No extra ${catName.toLowerCase()} spots surfaced for ${city.name}.`
       );
-      const data = await res.json();
-      
-      const newLocs: Location[] = data.map((res: any) => ({
-        id: `ext-${res.place_id}`,
-        name: res.display_name.split(",")[0],
-        description: res.display_name,
-        shortDescription: res.type?.replace(/_/g, ' '),
-        category: category,
-        cityId: "extern",
-        latitude: parseFloat(res.lat),
-        longitude: parseFloat(res.lon),
-        imageUrl: null,
-        gallery: [],
-        rating: 4.2,
-        reviewCount: 0,
-        address: res.display_name,
-        tags: [res.type, res.class],
-      }));
-      
-      setGlobalDiscoveries(newLocs);
-      toast({
-        title: "Horizons Expanded",
-        description: `Found ${newLocs.length} additional ${catName.toLowerCase()} treasures.`,
-      });
-    } catch (e) {
-      console.error("Global discovery error:", e);
-    } finally {
-      setIsSearchingGlobal(false);
-    }
-  };
+    },
+    [city, runDiscovery]
+  );
+
+  const fetchNearbyDiscoveries = useCallback(
+    (loc: Location) =>
+      runDiscovery(
+        "Perimeter Scouted",
+        {
+          query: `attractions near ${loc.name}`,
+          limit: 10,
+          // viewbox is west,north,east,south around the selected place.
+          viewbox: [
+            loc.longitude - 0.01,
+            loc.latitude + 0.01,
+            loc.longitude + 0.01,
+            loc.latitude - 0.01,
+          ],
+        },
+        "popular",
+        "Nothing else of note within walking distance."
+      ),
+    [runDiscovery]
+  );
 
   // Reset global discoveries when category changes
   useEffect(() => {
+    discoveryAbortRef.current?.abort();
     setGlobalDiscoveries([]);
   }, [selectedCategory]);
 
-  const fetchNearbyDiscoveries = async (loc: Location) => {
-    setIsSearchingGlobal(true);
-    try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=amenity in Jaipur&bounded=1&viewbox=${loc.longitude-0.01},${loc.latitude+0.01},${loc.longitude+0.01},${loc.latitude-0.01}&limit=10`
-      );
-      const data = await res.json();
-      
-      const newLocs: Location[] = data.map((res: any) => ({
-        id: `ext-${res.place_id}`,
-        name: res.display_name.split(",")[0],
-        description: res.display_name,
-        shortDescription: res.type?.replace(/_/g, ' '),
-        category: "popular",
-        cityId: "extern",
-        latitude: parseFloat(res.lat),
-        longitude: parseFloat(res.lon),
-        imageUrl: null,
-        gallery: [],
-        rating: 4.1,
-        address: res.display_name,
-        tags: [res.type, res.class],
-      }));
-      
-      setGlobalDiscoveries(newLocs);
-      toast({
-        title: "Perimeter Scouted",
-        description: `Found ${newLocs.length} nearby points of interest.`,
-      });
-    } catch (e) {
-      console.error("Nearby discovery error:", e);
-    } finally {
-      setIsSearchingGlobal(false);
-    }
-  };
+  useEffect(() => () => discoveryAbortRef.current?.abort(), []);
 
   const handleDiscoverySelect = useCallback((loc: Location) => {
     setSelectedLocation(loc);
   }, []);
 
-  const cityCenter = useMemo((): [number, number] => [city.latitude, city.longitude], [city.latitude, city.longitude]);
+  const cityCenter = useMemo(
+    (): [number, number] => [city?.latitude ?? 0, city?.longitude ?? 0],
+    [city?.latitude, city?.longitude]
+  );
+
+  // Redirect only once every hook above has run.
+  if (!city) return <Navigate to="/cities" replace />;
 
   return (
     <div className="flex flex-col h-screen bg-heritage-sand overflow-hidden">
@@ -278,13 +292,12 @@ export default function MapPage() {
       <div className="flex-1 relative">
         <MapView
           center={cityCenter}
-          locations={combinedLocations}
+          locations={visibleLocations}
           selectedCategory={selectedCategory}
           onLocationSelect={setSelectedLocation}
           selectedLoc={selectedLocation}
           onDiscoverySelected={handleDiscoverySelect}
           cityName={city.name}
-          mode={exploreMode === "itinerary" ? "itinerary" : "map"}
         />
         
         {/* Cinematic Loading */}
@@ -307,8 +320,26 @@ export default function MapPage() {
           </div>
         )}
 
+        {/* Load failure - the page previously sat empty forever. */}
+        {isError && !isLoading && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[1000] w-[280px]">
+            <div className="bg-white/95 backdrop-blur-xl p-8 rounded-[2.5rem] shadow-luxury border border-primary/20 text-center">
+              <h3 className="font-serif text-xl italic text-foreground mb-2">Couldn't load places</h3>
+              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest leading-loose mb-6">
+                The catalogue is unreachable right now.
+              </p>
+              <button
+                onClick={() => refetch()}
+                className="px-6 py-3 bg-foreground text-white rounded-full text-[10px] font-black uppercase tracking-[0.2em]"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Heritage Empty State */}
-        {selectedCategory && filteredList.length === 0 && !isLoading && (
+        {selectedCategory && visibleLocations.length === 0 && !isLoading && !isError && (
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[1000]">
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
@@ -403,8 +434,19 @@ export default function MapPage() {
 
       <BottomSheet isOpen={!!selectedLocation} onClose={() => setSelectedLocation(null)}>
         {selectedLocation && (
-          <LocationDetail 
-            location={selectedLocation} 
+          <LocationDetail
+            location={selectedLocation}
+            isSaved={customItinerary.some(l => l.name === selectedLocation.name)}
+            onToggleSave={() => {
+              const saved = customItinerary.some(l => l.name === selectedLocation.name);
+              if (saved) {
+                removeLocation(selectedLocation.name);
+                toast({ title: "Removed", description: `${selectedLocation.name} left your trip.` });
+              } else {
+                addLocation(selectedLocation);
+                toast({ title: "Saved", description: `${selectedLocation.name} added to your trip.` });
+              }
+            }}
             onBack={() => setSelectedLocation(null)}
             onNavigate={() => {
               toast({

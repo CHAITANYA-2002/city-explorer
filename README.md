@@ -1,6 +1,6 @@
 # 🧭 City Explorer
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Issues](https://img.shields.io/github/issues/CHAITANYA-2002/city-trail)](https://github.com/CHAITANYA-2002/city-trail/issues)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Issues](https://img.shields.io/github/issues/CHAITANYA-2002/city-explorer)](https://github.com/CHAITANYA-2002/city-explorer/issues)
 
 **City Explorer** is a mobile-first, map-based city discovery application built with **React + TypeScript**, **Leaflet**, and a lightweight **Express** backend. It helps travelers find attractions, food, and shopping, then generates **day-wise itineraries** (1–4 days) with road-accurate routes.
 
@@ -26,11 +26,7 @@
 
 > Use the app to pick a city (Jaipur), choose "Explore on my own" or "Create itinerary", search places, filter by categories, and press **Create My Itinerary** to generate a day-wise plan.
 
-_Screenshots (replace these placeholders with real images from `client/attached_assets`):_
-
-![Map view placeholder](client/attached_assets/Pasted-Create-a-mobile-travel-and-real-time-city-discovery-app_1765992926099.txt)
-
-![Itinerary view placeholder](client/attached_assets/Pasted-Create-a-mobile-travel-and-real-time-city-discovery-app_1765992983268.txt)
+_Screenshots: add real captures here (the original prompt transcripts live in `attached_assets/`)._
 
 ---
 
@@ -46,22 +42,46 @@ _Screenshots (replace these placeholders with real images from `client/attached_
 
 ## Quick start
 
+Requires **Node.js 20.11+**.
+
 ```bash
-# Install
 npm install
+```
 
-# Development (Express server + Vite)
+```bash
 npm run dev
+```
 
-# Production build
-npm run build
-npm start
+Open http://127.0.0.1:5000 (override with `PORT`).
 
-# TypeScript checks
+```bash
 npm run check
 ```
 
-Open http://127.0.0.1:5000 (default) after starting the dev server.
+### Production
+
+```bash
+npm run build && npm start
+```
+
+`npm run build` emits the client to `dist/public` and a bundled server to
+`dist/index.cjs`; `npm start` serves both from a single process.
+
+In production the server binds `0.0.0.0` so container platforms can route to
+it (override with `HOST`), trusts one proxy hop, and enables Helmet security
+headers, gzip compression and a 120 req/min rate limit on `/api`.
+
+Copy `.env.example` to `.env` for local overrides. No environment variables are
+required — the app ships with in-memory seed data. `DATABASE_URL` is only
+needed for `npm run db:push`.
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `PORT` | server | Listen port (default `5000`) |
+| `HOST` | server | Bind address (default `0.0.0.0` in prod) |
+| `DATABASE_URL` | server | Postgres URL, only for Drizzle migrations |
+| `VITE_CONTACT_EMAIL` | client | Contact form recipient |
+| `VITE_WHATSAPP_NUMBER` | client | WhatsApp chat number |
 
 ---
 
@@ -142,14 +162,25 @@ flowchart LR
 - GET `/api/categories` — list categories
 - GET `/api/locations?cityId=...&category=...` — locations list
 - GET `/api/search?cityId=...&q=...` — text search
+- GET `/api/health` — liveness probe for deploy platforms
+
+Unknown `/api/*` paths return JSON `404`; every other path serves the SPA shell.
 
 ---
 
 ## Development notes
 - Map routes are fetched from OSRM: `https://router.project-osrm.org/route/v1/driving/{coords}`
 - Itinerary data (sample) lives in `client/src/data/jaipurItinerary.ts`
-- Session keys: `selectedCity`, `tripDays`, `exploreMode`
-- Optional: set `PORT` env var to change dev server port (default 5000)
+- Place search / "discover nearby" use OpenStreetMap Nominatim via
+  `client/src/lib/discovery.ts` — the single place external results are fetched
+  and normalised. Every request is abortable so stale responses can't overwrite
+  newer ones.
+- Session keys: `selectedCity`, `tripDays`, `exploreMode`, `customItinerary`,
+  `dayPlan`, `tripInterests`. Reads are fault-tolerant: corrupt or unavailable
+  storage falls back to an empty trip rather than crashing the app.
+- Marker labels are HTML-escaped (`escapeHtml` in `client/src/lib/utils.ts`)
+  because Leaflet's `divIcon` takes a raw HTML string and place names can come
+  from third-party search results.
 
 ---
 

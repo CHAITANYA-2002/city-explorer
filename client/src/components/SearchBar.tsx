@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Search, X, MapPin, Clock, Globe, Loader2, Compass, Sparkles, Star, ChevronRight } from "lucide-react";
+import { Search, X, Clock, Globe, Loader2, Sparkles, ChevronRight } from "lucide-react";
 import type { Location } from "@shared/schema";
+import { isAbortError, searchExternalPlaces } from "@/lib/discovery";
 
 interface SearchBarProps {
   locations: Location[];
@@ -16,41 +17,65 @@ export function SearchBar({ locations, onSelectLocation, cityContext = "Jaipur" 
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const [externalResults, setExternalResults] = useState<any[]>([]);
+  const [externalResults, setExternalResults] = useState<Location[]>([]);
   const [isSearchingExternal, setIsSearchingExternal] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  
-  const internalResults = query.length > 0
-    ? locations.filter(loc => 
-        loc.name.toLowerCase().includes(query.toLowerCase()) ||
-        loc.description.toLowerCase().includes(query.toLowerCase()) ||
-        loc.tags?.some(tag => tag.toLowerCase().includes(query.toLowerCase()))
-      ).slice(0, 5)
-    : [];
+
+  const internalResults = useMemo(() => {
+    if (!query) return [];
+    const q = query.toLowerCase();
+    return locations
+      .filter(loc =>
+        loc.name.toLowerCase().includes(q) ||
+        (loc.description ?? "").toLowerCase().includes(q) ||
+        loc.tags?.some(tag => tag.toLowerCase().includes(q))
+      )
+      .slice(0, 5);
+  }, [locations, query]);
 
   useEffect(() => {
-    if (query.length < 3) {
+    if (query.trim().length < 3) {
       setExternalResults([]);
+      setIsSearchingExternal(false);
       return;
     }
 
+    // Abort the previous lookup on every keystroke so responses can't arrive
+    // out of order and overwrite results for a newer query.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearchingExternal(true);
       try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + " " + cityContext)}&limit=5`
-        );
-        const data = await response.json();
-        setExternalResults(data);
+        const results = await searchExternalPlaces({
+          query: `${query} ${cityContext}`,
+          limit: 5,
+          signal: controller.signal,
+        });
+        setExternalResults(results);
       } catch (error) {
+        if (isAbortError(error)) return;
         console.error("External search error:", error);
+        setExternalResults([]);
       } finally {
-        setIsSearchingExternal(false);
+        if (!controller.signal.aborted) setIsSearchingExternal(false);
       }
-    }, 800);
+    }, 500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, cityContext]);
+
+  // Escape closes the expanded overlay.
+  useEffect(() => {
+    if (!isExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isExpanded]);
   
   useEffect(() => {
     if (isExpanded && inputRef.current) {
@@ -65,33 +90,9 @@ export function SearchBar({ locations, onSelectLocation, cityContext = "Jaipur" 
     setQuery("");
   };
 
-  const handleSelectExternal = (res: any) => {
-    addToRecent(res.display_name.split(",")[0]);
-    
-    const newLoc: Location = {
-      id: `ext-${res.place_id}`,
-      name: res.display_name.split(",")[0],
-      description: res.display_name,
-      shortDescription: res.type,
-      category: "popular",
-      cityId: "extern",
-      latitude: parseFloat(res.lat),
-      longitude: parseFloat(res.lon),
-      imageUrl: null,
-      gallery: [],
-      rating: 4.0,
-      reviewCount: 0,
-      openingHours: null,
-      closingHours: null,
-      entryFee: null,
-      address: res.display_name,
-      phone: null,
-      website: null,
-      tags: [res.type, res.class],
-      isFeatured: false,
-    } as any;
-
-    onSelectLocation(newLoc);
+  const handleSelectExternal = (location: Location) => {
+    addToRecent(location.name);
+    onSelectLocation(location);
     setIsExpanded(false);
     setQuery("");
   };
@@ -213,13 +214,19 @@ export function SearchBar({ locations, onSelectLocation, cityContext = "Jaipur" 
                         {isSearchingExternal && <Loader2 className="w-4 h-4 animate-spin text-secondary" />}
                       </div>
                       
+                      {!isSearchingExternal && externalResults.length === 0 && (
+                        <p className="text-sm italic text-muted-foreground/40 px-2">
+                          No matching places found beyond our catalogue.
+                        </p>
+                      )}
+
                       <div className="grid gap-3">
                         {externalResults.map((res, idx) => (
                           <motion.div
                             initial={{ opacity: 0, x: 20 }}
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ delay: idx * 0.05 }}
-                            key={`ext-${idx}`}
+                            key={res.id}
                             onClick={() => handleSelectExternal(res)}
                             className="group p-5 bg-white rounded-[2rem] border-2 border-secondary/5 hover:border-secondary/20 cursor-pointer transition-all shadow-sm hover:shadow-luxury relative overflow-hidden"
                           >
@@ -228,9 +235,9 @@ export function SearchBar({ locations, onSelectLocation, cityContext = "Jaipur" 
                                 <Globe className="w-5 h-5" />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <h4 className="font-serif text-xl italic text-foreground truncate">{res.display_name.split(",")[0]}</h4>
+                                <h4 className="font-serif text-xl italic text-foreground truncate">{res.name}</h4>
                                 <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mt-1 opacity-60 truncate">
-                                  {res.type?.replace(/_/g, ' ') || 'Point of Interest'} • {res.display_name.split(",").slice(1, 3).join(",")}
+                                  {res.shortDescription || 'Point of Interest'} • {(res.address ?? "").split(",").slice(1, 3).join(",")}
                                 </p>
                               </div>
                               <ChevronRight className="w-5 h-5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
