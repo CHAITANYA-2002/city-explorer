@@ -27,10 +27,10 @@ export function BottomSheet({
   const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Closing is left to the `exit` animation. Starting another one here
+    // interrupts it, and the invisible backdrop then stays and blocks the map.
     if (isOpen) {
       controls.start({ y: `${(1 - snapPoints[currentSnap]) * 100}%` });
-    } else {
-      controls.start({ y: "100%" });
     }
   }, [isOpen, currentSnap, snapPoints, controls]);
 

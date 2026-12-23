@@ -153,6 +153,10 @@ interface MapViewProps {
   onLocationSelect?: (location: Location | null) => void;
   selectedLoc?: Location | null;
   onDiscoverySelected?: (loc: Location) => void;
+  /** Opens the full details sheet for the selected place. */
+  onShowDetails?: () => void;
+  /** Hides the place card while the details sheet covers the map. */
+  isDetailsOpen?: boolean;
   cityName: string;
 }
 
@@ -167,6 +171,8 @@ export function MapView({
   onLocationSelect,
   selectedLoc: externalSelectedLoc,
   onDiscoverySelected,
+  onShowDetails,
+  isDetailsOpen = false,
   cityName,
 }: MapViewProps) {
   const navigate = useNavigate();
@@ -404,7 +410,7 @@ export function MapView({
 
       {/* ── GLASSMORPHISM RICH POPUP CARD ── */}
       <AnimatePresence>
-        {externalSelectedLoc && (
+        {externalSelectedLoc && !isDetailsOpen && (
           <motion.div
             key={externalSelectedLoc.id}
             initial={{ y: 120, opacity: 0, scale: 0.96 }}
@@ -545,7 +551,8 @@ export function MapView({
                   <motion.button
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
-                    onClick={() => onLocationSelect?.(externalSelectedLoc)}
+                    onClick={onShowDetails}
+                    aria-label={`Show full details for ${externalSelectedLoc.name}`}
                     className="w-14 rounded-2xl py-4 flex items-center justify-center border transition-all"
                     style={{
                       background: "rgba(212,175,55,0.08)",

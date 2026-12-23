@@ -38,6 +38,7 @@ export default function MapPage() {
   } = useTrip();
 
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
   const [showDaysPicker, setShowDaysPicker] = useState(false);
   const [globalDiscoveries, setGlobalDiscoveries] = useState<Location[]>([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
@@ -211,8 +212,11 @@ export default function MapPage() {
 
   useEffect(() => () => discoveryAbortRef.current?.abort(), []);
 
-  const handleDiscoverySelect = useCallback((loc: Location) => {
+  // Picking a place opens the small card on the map. The full sheet opens only
+  // from the card's details button, so the two never stack.
+  const selectLocation = useCallback((loc: Location | null) => {
     setSelectedLocation(loc);
+    setShowDetails(false);
   }, []);
 
   const cityCenter = useMemo(
@@ -242,7 +246,7 @@ export default function MapPage() {
             <div className="flex-1">
               <SearchBar
                 locations={combinedLocations}
-                onSelectLocation={setSelectedLocation}
+                onSelectLocation={selectLocation}
                 cityContext={city.name}
               />
             </div>
@@ -294,9 +298,11 @@ export default function MapPage() {
           center={cityCenter}
           locations={visibleLocations}
           selectedCategory={selectedCategory}
-          onLocationSelect={setSelectedLocation}
+          onLocationSelect={selectLocation}
           selectedLoc={selectedLocation}
-          onDiscoverySelected={handleDiscoverySelect}
+          onDiscoverySelected={selectLocation}
+          onShowDetails={() => setShowDetails(true)}
+          isDetailsOpen={showDetails}
           cityName={city.name}
         />
         
@@ -432,7 +438,7 @@ export default function MapPage() {
         </div>
       </BottomSheet>
 
-      <BottomSheet isOpen={!!selectedLocation} onClose={() => setSelectedLocation(null)}>
+      <BottomSheet isOpen={!!selectedLocation && showDetails} onClose={() => setShowDetails(false)}>
         {selectedLocation && (
           <LocationDetail
             location={selectedLocation}
@@ -447,13 +453,13 @@ export default function MapPage() {
                 toast({ title: "Saved", description: `${selectedLocation.name} added to your trip.` });
               }
             }}
-            onBack={() => setSelectedLocation(null)}
+            onBack={() => setShowDetails(false)}
             onNavigate={() => {
               toast({
                 title: "Path Commencement",
                 description: `Drafting prestigious route to ${selectedLocation.name}`,
               });
-              setSelectedLocation(null);
+              selectLocation(null);
             }}
             onExploreNearby={() => fetchNearbyDiscoveries(selectedLocation)}
           />
