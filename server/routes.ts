@@ -1,93 +1,121 @@
-import type { Express } from "express";
-import { createServer, type Server } from "http";
+import type { Express, RequestHandler } from "express";
+import { type Server } from "http";
+import rateLimit from "express-rate-limit";
+import { z } from "zod";
 import { storage } from "./storage";
 import { CATEGORIES } from "@shared/schema";
+
+// Read-only catalogue data — safe to cache at the edge for a few minutes.
+const cacheFor = (seconds: number): RequestHandler => (_req, res, next) => {
+  res.set("Cache-Control", `public, max-age=${seconds}`);
+  next();
+};
+
+const apiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many requests, please slow down." },
+});
+
+const idSchema = z.string().trim().min(1).max(128);
+
+const locationsQuerySchema = z.object({
+  cityId: idSchema.optional(),
+  category: z.string().trim().min(1).max(64).optional(),
+});
+
+const searchQuerySchema = z.object({
+  cityId: idSchema,
+  q: z.string().trim().min(1).max(100),
+});
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  
-  app.get("/api/cities", async (req, res) => {
+  app.use("/api", apiLimiter);
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok", uptime: Math.round(process.uptime()) });
+  });
+
+  app.get("/api/cities", cacheFor(300), async (_req, res, next) => {
     try {
-      const cities = await storage.getCities();
-      res.json(cities);
+      res.json(await storage.getCities());
     } catch (error) {
-      console.error("Error fetching cities:", error);
-      res.status(500).json({ error: "Failed to fetch cities" });
+      next(error);
     }
   });
 
-  app.get("/api/cities/:id", async (req, res) => {
+  app.get("/api/cities/:id", cacheFor(300), async (req, res, next) => {
     try {
-      const city = await storage.getCity(req.params.id);
+      const parsed = idSchema.safeParse(req.params.id);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid city id" });
+      }
+      const city = await storage.getCity(parsed.data);
       if (!city) {
         return res.status(404).json({ error: "City not found" });
       }
       res.json(city);
     } catch (error) {
-      console.error("Error fetching city:", error);
-      res.status(500).json({ error: "Failed to fetch city" });
+      next(error);
     }
   });
 
-  app.get("/api/categories", async (req, res) => {
-    try {
-      res.json(CATEGORIES);
-    } catch (error) {
-      console.error("Error fetching categories:", error);
-      res.status(500).json({ error: "Failed to fetch categories" });
-    }
+  app.get("/api/categories", cacheFor(3600), (_req, res) => {
+    res.json(CATEGORIES);
   });
 
-  app.get("/api/locations", async (req, res) => {
+  app.get("/api/locations", cacheFor(300), async (req, res, next) => {
     try {
-      const cityId = req.query.cityId as string | undefined;
-      const category = req.query.category as string | undefined;
-      
-      let locations;
-      if (cityId && category) {
-        locations = await storage.getLocationsByCategory(cityId, category);
-      } else if (cityId) {
-        locations = await storage.getLocations(cityId);
-      } else {
-        locations = await storage.getLocations();
+      const parsed = locationsQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid query parameters" });
       }
-      
+      const { cityId, category } = parsed.data;
+
+      const locations =
+        cityId && category
+          ? await storage.getLocationsByCategory(cityId, category)
+          : await storage.getLocations(cityId);
+
       res.json(locations);
     } catch (error) {
-      console.error("Error fetching locations:", error);
-      res.status(500).json({ error: "Failed to fetch locations" });
+      next(error);
     }
   });
 
-  app.get("/api/locations/:id", async (req, res) => {
+  app.get("/api/locations/:id", cacheFor(300), async (req, res, next) => {
     try {
-      const location = await storage.getLocation(req.params.id);
+      const parsed = idSchema.safeParse(req.params.id);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid location id" });
+      }
+      const location = await storage.getLocation(parsed.data);
       if (!location) {
         return res.status(404).json({ error: "Location not found" });
       }
       res.json(location);
     } catch (error) {
-      console.error("Error fetching location:", error);
-      res.status(500).json({ error: "Failed to fetch location" });
+      next(error);
     }
   });
 
-  app.get("/api/search", async (req, res) => {
+  app.get("/api/search", async (req, res, next) => {
     try {
-      const cityId = req.query.cityId as string;
-      const query = req.query.q as string;
-      
-      if (!cityId || !query) {
-        return res.status(400).json({ error: "cityId and q parameters are required" });
+      const parsed = searchQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return res
+          .status(400)
+          .json({ error: "cityId and q parameters are required" });
       }
-      
-      const results = await storage.searchLocations(cityId, query);
-      res.json(results);
+      const { cityId, q } = parsed.data;
+      res.json(await storage.searchLocations(cityId, q));
     } catch (error) {
-      console.error("Error searching locations:", error);
-      res.status(500).json({ error: "Failed to search locations" });
+      next(error);
     }
   });
 
