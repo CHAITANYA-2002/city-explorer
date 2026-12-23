@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-// Set VITE_WHATSAPP_NUMBER / VITE_CONTACT_EMAIL at build time to override.
-const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || "919999999999";
+// Set at build time. Without a number the WhatsApp buttons stay hidden, so
+// nobody gets sent to a stranger's chat.
+const WHATSAPP_NUMBER: string | undefined = import.meta.env.VITE_WHATSAPP_NUMBER;
 const EMAIL = import.meta.env.VITE_CONTACT_EMAIL || "chaitanya100502@gmail.com";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -138,29 +139,31 @@ export default function ContactPage() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            className={`grid grid-cols-1 gap-4 ${WHATSAPP_NUMBER ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
           >
             {/* WhatsApp Card */}
-            <button
-              onClick={handleWhatsApp}
-              className="group relative p-6 rounded-[2rem] text-center transition-all duration-300 hover:-translate-y-2 overflow-hidden"
-              style={{
-                background: "rgba(37,211,102,0.06)",
-                backdropFilter: "blur(16px)",
-                WebkitBackdropFilter: "blur(16px)",
-                border: "1px solid rgba(37,211,102,0.18)",
-                boxShadow: "0 4px 24px rgba(37,211,102,0.06), inset 0 1px 0 rgba(255,255,255,0.4)",
-              }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-[#25D366]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-              <div className="relative">
-                <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-[#25D366]/10 flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <MessageCircle className="w-7 h-7 text-[#25D366]" />
+            {WHATSAPP_NUMBER && (
+              <button
+                onClick={handleWhatsApp}
+                className="group relative p-6 rounded-[2rem] text-center transition-all duration-300 hover:-translate-y-2 overflow-hidden"
+                style={{
+                  background: "rgba(37,211,102,0.06)",
+                  backdropFilter: "blur(16px)",
+                  WebkitBackdropFilter: "blur(16px)",
+                  border: "1px solid rgba(37,211,102,0.18)",
+                  boxShadow: "0 4px 24px rgba(37,211,102,0.06), inset 0 1px 0 rgba(255,255,255,0.4)",
+                }}
+              >
+                <div className="absolute inset-0 bg-gradient-to-br from-[#25D366]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                <div className="relative">
+                  <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-[#25D366]/10 flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <MessageCircle className="w-7 h-7 text-[#25D366]" />
+                  </div>
+                  <p className="text-[10px] font-black text-[#25D366] uppercase tracking-[0.2em] mb-1">WhatsApp</p>
+                  <p className="text-[9px] text-muted-foreground font-medium">Chat instantly</p>
                 </div>
-                <p className="text-[10px] font-black text-[#25D366] uppercase tracking-[0.2em] mb-1">WhatsApp</p>
-                <p className="text-[9px] text-muted-foreground font-medium">Chat instantly</p>
-              </div>
-            </button>
+              </button>
+            )}
 
             {/* Email Card */}
             <a
@@ -245,13 +248,15 @@ export default function ContactPage() {
                     >
                       Send Another
                     </button>
-                    <button
-                      onClick={handleWhatsApp}
-                      className="px-6 py-3 rounded-full text-[10px] font-black uppercase tracking-[0.2em] text-white transition-all hover:-translate-y-1"
-                      style={{ background: "#25D366" }}
-                    >
-                      <span className="flex items-center gap-2"><MessageCircle className="w-3 h-3" /> WhatsApp</span>
-                    </button>
+                    {WHATSAPP_NUMBER && (
+                      <button
+                        onClick={handleWhatsApp}
+                        className="px-6 py-3 rounded-full text-[10px] font-black uppercase tracking-[0.2em] text-white transition-all hover:-translate-y-1"
+                        style={{ background: "#25D366" }}
+                      >
+                        <span className="flex items-center gap-2"><MessageCircle className="w-3 h-3" /> WhatsApp</span>
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               ) : (
@@ -360,21 +365,23 @@ export default function ContactPage() {
                     </motion.button>
 
                     {/* Send via WhatsApp */}
-                    <motion.button
-                      type="button"
-                      onClick={handleWhatsApp}
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      className="flex-1 relative overflow-hidden rounded-2xl py-5 flex items-center justify-center gap-3 font-black text-[10px] tracking-[0.2em] uppercase text-white shadow-lg"
-                      style={{ background: "#25D366" }}
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      Send on WhatsApp
-                    </motion.button>
+                    {WHATSAPP_NUMBER && (
+                      <motion.button
+                        type="button"
+                        onClick={handleWhatsApp}
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        className="flex-1 relative overflow-hidden rounded-2xl py-5 flex items-center justify-center gap-3 font-black text-[10px] tracking-[0.2em] uppercase text-white shadow-lg"
+                        style={{ background: "#25D366" }}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Send on WhatsApp
+                      </motion.button>
+                    )}
                   </div>
 
                   <p className="text-[9px] text-center text-muted-foreground/50 italic mt-1">
-                    Opens a pre-filled draft to {EMAIL} in your mail app · WhatsApp opens a direct chat
+                    Opens a pre-filled draft to {EMAIL} in your mail app{WHATSAPP_NUMBER && " · WhatsApp opens a direct chat"}
                   </p>
                 </form>
               )}

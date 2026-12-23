@@ -85,7 +85,7 @@ needed for `npm run db:push`.
 | `HOST` | server | Bind address (default `0.0.0.0` in prod) |
 | `DATABASE_URL` | server | Postgres URL, only for Drizzle migrations |
 | `VITE_CONTACT_EMAIL` | client | Contact form recipient |
-| `VITE_WHATSAPP_NUMBER` | client | WhatsApp chat number |
+| `VITE_WHATSAPP_NUMBER` | client | WhatsApp chat number, digits only. Buttons are hidden when unset |
 
 ---
 
