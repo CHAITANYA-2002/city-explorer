@@ -1,13 +1,13 @@
 {
-  "name": "rest-express",
+  "name": "city-explorer",
   "version": "1.0.0",
   "type": "module",
   "license": "MIT",
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx server/index.ts",
     "build": "tsx script/build.ts",
-    "start": "NODE_ENV=production node dist/index.cjs",
-    "check": "tsc",
+    "start": "cross-env NODE_ENV=production node dist/index.cjs",
+    "check": "tsc --noEmit",
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
@@ -106,5 +106,9 @@
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.8"
+  },
+  "description": "CityTrail \u2014 curated city exploration, itineraries and live maps.",
+  "engines": {
+    "node": ">=20.11.0"
   }
 }

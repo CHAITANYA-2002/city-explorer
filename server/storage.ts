@@ -532,7 +532,14 @@ export class MemStorage implements IStorage {
 
   async createCity(insertCity: InsertCity): Promise<City> {
     const id = randomUUID();
-    const city: City = { ...insertCity, id };
+    // Insert schemas make nullable columns optional; the row type does not.
+    const city: City = {
+      ...insertCity,
+      id,
+      description: insertCity.description ?? null,
+      imageUrl: insertCity.imageUrl ?? null,
+      isDefault: insertCity.isDefault ?? false,
+    };
     this.cities.set(id, city);
     return city;
   }
@@ -557,7 +564,24 @@ export class MemStorage implements IStorage {
 
   async createLocation(insertLocation: InsertLocation): Promise<Location> {
     const id = randomUUID();
-    const location: Location = { ...insertLocation, id };
+    // Insert schemas make nullable columns optional; the row type does not.
+    const location: Location = {
+      ...insertLocation,
+      id,
+      shortDescription: insertLocation.shortDescription ?? null,
+      imageUrl: insertLocation.imageUrl ?? null,
+      gallery: insertLocation.gallery ?? [],
+      rating: insertLocation.rating ?? 4.0,
+      reviewCount: insertLocation.reviewCount ?? 0,
+      openingHours: insertLocation.openingHours ?? null,
+      closingHours: insertLocation.closingHours ?? null,
+      entryFee: insertLocation.entryFee ?? null,
+      address: insertLocation.address ?? null,
+      phone: insertLocation.phone ?? null,
+      website: insertLocation.website ?? null,
+      tags: insertLocation.tags ?? [],
+      isFeatured: insertLocation.isFeatured ?? false,
+    };
     this.locations.set(id, location);
     return location;
   }

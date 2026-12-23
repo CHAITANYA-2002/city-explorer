@@ -4,3 +4,15 @@ dist
 server/public
 vite.config.ts.*
 *.tar.gz
+
+# Environment — never commit real secrets (.env.example is tracked)
+.env
+.env.*
+!.env.example
+
+# Build/tool caches
+*.tsbuildinfo
+.vite
+logs
+*.log
+npm-debug.log*
