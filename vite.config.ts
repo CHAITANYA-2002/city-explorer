@@ -30,6 +30,20 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    sourcemap: false,
+    // The app shipped as one ~835 kB chunk. Splitting the big, rarely-changing
+    // vendors lets them stay cached across deploys and shortens first paint.
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          "map-vendor": ["leaflet", "react-leaflet"],
+          "motion-vendor": ["framer-motion"],
+          "query-vendor": ["@tanstack/react-query"],
+        },
+      },
+    },
+    chunkSizeWarningLimit: 700,
   },
   server: {
     fs: {
