@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +18,7 @@ import {
   ChevronLeft
 } from "lucide-react";
 import { CATEGORIES, type Location } from "@shared/schema";
+import { SmartImage } from "@/components/SmartImage";
 
 interface LocationDetailProps {
   location: Location;
@@ -24,9 +26,21 @@ interface LocationDetailProps {
   onBack: () => void;
   onNavigate: () => void;
   onExploreNearby?: () => void;
+  /** Whether this place is already in the traveller's trip. */
+  isSaved?: boolean;
+  /** Toggles the place in the trip. The heart was previously inert. */
+  onToggleSave?: () => void;
 }
 
-export function LocationDetail({ location, distance, onBack, onNavigate, onExploreNearby }: LocationDetailProps) {
+export function LocationDetail({
+  location,
+  distance,
+  onBack,
+  onNavigate,
+  onExploreNearby,
+  isSaved = false,
+  onToggleSave,
+}: LocationDetailProps) {
   const category = CATEGORIES.find(c => c.id === location.category);
   
   const formatDistance = (meters?: number) => {
@@ -37,18 +51,33 @@ export function LocationDetail({ location, distance, onBack, onNavigate, onExplo
     return `${(meters / 1000).toFixed(1)}km away`;
   };
   
+  const [shareNote, setShareNote] = useState<string | null>(null);
+
   const handleShare = async () => {
+    const payload = {
+      title: location.name,
+      text: location.shortDescription || location.description,
+      url: window.location.href,
+    };
+
     if (navigator.share) {
       try {
-        await navigator.share({
-          title: location.name,
-          text: location.shortDescription || location.description,
-          url: window.location.href
-        });
-      } catch (err) {
-        console.log('Share cancelled');
+        await navigator.share(payload);
+        return;
+      } catch {
+        // Dismissed by the user, or unsupported for this payload.
+        return;
       }
     }
+
+    // Desktop browsers mostly lack the Share API — copying is the fallback.
+    try {
+      await navigator.clipboard.writeText(`${payload.title} — ${payload.url}`);
+      setShareNote("Link copied");
+    } catch {
+      setShareNote("Couldn't copy the link");
+    }
+    setTimeout(() => setShareNote(null), 2000);
   };
   
   return (
@@ -61,17 +90,12 @@ export function LocationDetail({ location, distance, onBack, onNavigate, onExplo
           transition={{ duration: 1.8, ease: [0.19, 1, 0.22, 1] }}
           className="absolute inset-0 w-full h-full"
         >
-          {location.imageUrl ? (
-            <img
-              src={location.imageUrl}
-              alt={location.name}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-secondary via-primary/80 to-foreground">
-              <span className="font-serif text-9xl italic text-white/20">{location.name[0]}</span>
-            </div>
-          )}
+          <SmartImage
+            src={location.imageUrl}
+            alt={location.name}
+            loading="eager"
+            className="w-full h-full object-cover"
+          />
         </motion.div>
         
         <div className="absolute inset-0 bg-gradient-to-t from-heritage-sand via-transparent to-black/20" />
@@ -81,6 +105,7 @@ export function LocationDetail({ location, distance, onBack, onNavigate, onExplo
             whileHover={{ x: -5 }}
             whileTap={{ scale: 0.9 }}
             onClick={onBack}
+            aria-label="Back to the map"
             className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center shadow-xl active:scale-95 transition-all"
           >
             <ChevronLeft className="w-6 h-6" />
@@ -90,20 +115,31 @@ export function LocationDetail({ location, distance, onBack, onNavigate, onExplo
             <motion.button 
               whileHover={{ y: -5 }}
               whileTap={{ scale: 0.9 }}
-              className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center shadow-xl transition-all"
+              onClick={onToggleSave}
+              disabled={!onToggleSave}
+              aria-pressed={isSaved}
+              aria-label={isSaved ? `Remove ${location.name} from my trip` : `Add ${location.name} to my trip`}
+              className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center shadow-xl transition-all disabled:opacity-40"
             >
-              <Heart className="w-5 h-5" />
+              <Heart className={`w-5 h-5 ${isSaved ? "fill-primary text-primary" : ""}`} />
             </motion.button>
             <motion.button 
               whileHover={{ y: -5 }}
               whileTap={{ scale: 0.9 }}
               onClick={handleShare}
+              aria-label={`Share ${location.name}`}
               className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center shadow-xl transition-all"
             >
               <Share2 className="w-5 h-5" />
             </motion.button>
           </div>
         </header>
+
+        {shareNote && (
+          <div className="absolute top-24 right-8 z-20 px-4 py-2 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-widest">
+            {shareNote}
+          </div>
+        )}
 
         {/* Categories Overlays */}
         <div className="absolute bottom-12 left-8 flex gap-2">

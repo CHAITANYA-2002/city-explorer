@@ -11,17 +11,21 @@ interface BottomSheetProps {
   initialSnap?: number;
 }
 
-export function BottomSheet({ 
-  children, 
-  isOpen, 
+// Module-level constant: a default array literal in the signature would be a
+// new reference every render and re-trigger the animation effect endlessly.
+const DEFAULT_SNAP_POINTS = [0.4, 0.7, 0.95];
+
+export function BottomSheet({
+  children,
+  isOpen,
   onClose,
-  snapPoints = [0.4, 0.7, 0.95],
+  snapPoints = DEFAULT_SNAP_POINTS,
   initialSnap = 0
 }: BottomSheetProps) {
   const controls = useAnimation();
   const [currentSnap, setCurrentSnap] = useState(initialSnap);
   const sheetRef = useRef<HTMLDivElement>(null);
-  
+
   useEffect(() => {
     if (isOpen) {
       controls.start({ y: `${(1 - snapPoints[currentSnap]) * 100}%` });
@@ -29,7 +33,23 @@ export function BottomSheet({
       controls.start({ y: "100%" });
     }
   }, [isOpen, currentSnap, snapPoints, controls]);
-  
+
+  // Reopening should always start from the initial snap rather than wherever
+  // the sheet was dragged to last time.
+  useEffect(() => {
+    if (!isOpen) setCurrentSnap(initialSnap);
+  }, [isOpen, initialSnap]);
+
+  // Escape closes the sheet — it is a modal surface over the map.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   const handleDragEnd = (event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     const velocity = info.velocity.y;
     const currentY = info.point.y;
@@ -93,6 +113,8 @@ export function BottomSheet({
             dragConstraints={{ top: 0 }}
             dragElastic={0.05}
             onDragEnd={handleDragEnd}
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-x-0 bottom-0 z-[1001] bg-heritage-sand rounded-t-[3.5rem] shadow-luxury border-t-2 border-primary/10 overflow-hidden"
             style={{ height: "95vh", touchAction: "none" }}
           >

@@ -19,6 +19,8 @@ import { JAIPUR_ITINERARY, COORDS } from "@/data/jaipurItinerary";
 import { DaySwitcher } from "@/components/DaySwitcher";
 import { useTrip } from "@/contexts/TripContext";
 import { useToast } from "@/hooks/use-toast";
+import { escapeHtml, initialOf } from "@/lib/utils";
+import { isAbortError, isExternalLocation, searchExternalPlaces } from "@/lib/discovery";
 
 /* ─────────────────────────────────────────────────────
    HELPERS  (defined at module level — never inside a component)
@@ -27,29 +29,34 @@ import { useToast } from "@/hooks/use-toast";
 const createCustomMarker = (loc: Location, active: boolean) => {
   const cat = CATEGORIES.find(c => c.id === loc.category);
   const color = cat?.color ?? "#BC4A3C";
-  const img = loc.imageUrl;
+  // Names and image URLs can originate from third-party search results, so
+  // they must be escaped before landing in divIcon's raw HTML.
+  const img = loc.imageUrl ? escapeHtml(loc.imageUrl) : null;
+  const name = escapeHtml(loc.name);
+  const initial = escapeHtml(initialOf(loc.name));
   return L.divIcon({
     className: "custom-marker-compass",
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transition:all 0.5s cubic-bezier(0.23,1,0.32,1);transform:scale(${active ? 1.35 : 1}) translateY(${active ? "-12px" : "0"});filter:drop-shadow(0 ${active ? "16px 32px" : "4px 12px"} rgba(0,0,0,${active ? "0.35" : "0.18"}))">
         <div style="width:60px;height:60px;border-radius:22px;background:#FDFBF7;border:3px solid ${active ? "#D4AF37" : "rgba(255,255,255,0.9)"};box-shadow:${active ? "0 0 0 2px #D4AF37, 0 12px 40px rgba(212,175,55,0.4)" : "0 4px 20px rgba(0,0,0,0.15)"};position:relative;overflow:hidden">
           ${img
-            ? `<img src="${img}" style="width:100%;height:100%;object-fit:cover;border-radius:18px" />`
-            : `<div style="width:100%;height:100%;border-radius:18px;background:${color}20;display:flex;align-items:center;justify-content:center;color:${color};font-weight:900;font-size:22px">${loc.name[0]}</div>`
+            ? `<img src="${img}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;border-radius:18px" />`
+            : `<div style="width:100%;height:100%;border-radius:18px;background:${color}20;display:flex;align-items:center;justify-content:center;color:${color};font-weight:900;font-size:22px">${initial}</div>`
           }
           <div style="position:absolute;inset:0;border-radius:18px;background:linear-gradient(to bottom,transparent 50%,rgba(0,0,0,0.25))"></div>
           ${active ? `<div style="position:absolute;inset:0;border:2.5px solid #D4AF37;border-radius:18px;animation:pulse-gold 2s infinite"></div>` : ""}
         </div>
         <div style="width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:10px solid ${active ? "#D4AF37" : "white"};margin-top:-1px;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.15))"></div>
-        <div style="margin-top:4px;background:${active ? "rgba(30,39,46,0.92)" : "rgba(255,255,255,0.92)"};color:${active ? "#D4AF37" : "#1E272E"};padding:4px 12px;border-radius:10px;font-size:10px;font-weight:900;font-family:'DM Sans',sans-serif;letter-spacing:0.03em;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,0.15);border:1px solid ${active ? "rgba(212,175,55,0.4)" : "rgba(0,0,0,0.06)"};backdrop-filter:blur(12px)">${loc.name}</div>
+        <div style="margin-top:4px;background:${active ? "rgba(30,39,46,0.92)" : "rgba(255,255,255,0.92)"};color:${active ? "#D4AF37" : "#1E272E"};padding:4px 12px;border-radius:10px;font-size:10px;font-weight:900;font-family:'DM Sans',sans-serif;letter-spacing:0.03em;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,0.15);border:1px solid ${active ? "rgba(212,175,55,0.4)" : "rgba(0,0,0,0.06)"};backdrop-filter:blur(12px)">${name}</div>
       </div>`,
     iconAnchor: [30, 95],
     popupAnchor: [0, -95],
   });
 };
 
-const createGlobalDiscoveryMarker = (loc: Location, active: boolean) =>
-  L.divIcon({
+const createGlobalDiscoveryMarker = (loc: Location, active: boolean) => {
+  const name = escapeHtml(loc.name);
+  return L.divIcon({
     className: "global-marker-discovery",
     html: `
       <div style="display:flex;flex-direction:column;align-items:center;transition:all 0.5s;transform:scale(${active ? 1.3 : 1});filter:drop-shadow(0 ${active ? "12px 24px" : "4px 12px"} rgba(44,62,80,0.2))">
@@ -57,14 +64,17 @@ const createGlobalDiscoveryMarker = (loc: Location, active: boolean) =>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           ${active ? `<div style="position:absolute;inset:-6px;border:2px solid #D4AF37;border-radius:20px;animation:pulse-gold 2s infinite"></div>` : ""}
         </div>
-        <div style="margin-top:8px;background:${active ? "#D4AF37" : "white"};color:${active ? "white" : "#2C3E50"};padding:4px 12px;border-radius:10px;font-size:10px;font-weight:900;font-family:'DM Sans',sans-serif;text-transform:uppercase;letter-spacing:0.1em;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,0.1);border:1px solid ${active ? "#D4AF37" : "rgba(0,0,0,0.05)"};backdrop-filter:blur(8px)">${loc.name}</div>
+        <div style="margin-top:8px;background:${active ? "#D4AF37" : "white"};color:${active ? "white" : "#2C3E50"};padding:4px 12px;border-radius:10px;font-size:10px;font-weight:900;font-family:'DM Sans',sans-serif;text-transform:uppercase;letter-spacing:0.1em;white-space:nowrap;box-shadow:0 8px 20px rgba(0,0,0,0.1);border:1px solid ${active ? "#D4AF37" : "rgba(0,0,0,0.05)"};backdrop-filter:blur(8px)">${name}</div>
       </div>`,
     iconAnchor: [22, 65],
     popupAnchor: [0, -65],
   });
+};
 
-const itineraryIcon = (num: number, title: string, active: boolean) =>
-  L.divIcon({
+const itineraryIcon = (num: number, title: string, active: boolean) => {
+  const label = escapeHtml(title);
+  const initial = escapeHtml(initialOf(title));
+  return L.divIcon({
     className: "itin-marker-heritage",
     html: `
       <div style="display:flex;align-items:center;gap:12px;pointer-events:none;transform:scale(${active ? 1.25 : 1});transition:transform 0.6s cubic-bezier(0.19,1,0.22,1)">
@@ -73,15 +83,16 @@ const itineraryIcon = (num: number, title: string, active: boolean) =>
           ${active ? `<div style="position:absolute;inset:-6px;border:2px solid #D4AF37;border-radius:24px;animation:pulse-gold 2s infinite"></div>` : ""}
         </div>
         <div style="background:rgba(253,251,247,0.98);padding:4px 6px;padding-right:18px;border-radius:20px;display:flex;align-items:center;gap:12px;box-shadow:0 15px 40px rgba(0,0,0,0.15);border:1.5px solid ${active ? "#D4AF37" : "rgba(212,175,55,0.1)"};backdrop-filter:blur(12px);min-width:140px">
-          <div style="width:32px;height:32px;border-radius:12px;overflow:hidden;background:#BC4A3C10;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#BC4A3C;color:white;font-size:12px;font-weight:bold">${title[0]}</div>
+          <div style="width:32px;height:32px;border-radius:12px;overflow:hidden;background:#BC4A3C10;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#BC4A3C;color:white;font-size:12px;font-weight:bold">${initial}</div>
           <div style="display:flex;flex-direction:column">
-            <span style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;color:#1E272E;white-space:nowrap">${title}</span>
+            <span style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;color:#1E272E;white-space:nowrap">${label}</span>
             <span style="font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#BC4A3C;opacity:0.6">${active ? "Arriving Soon" : `Phase ${num}`}</span>
           </div>
         </div>
       </div>`,
     iconAnchor: [23, 23],
   });
+};
 
 /* ─────────────────────────────────────────────────────
    HELPER MAP SUB-COMPONENTS  (module-level, not inside MapView)
@@ -140,7 +151,6 @@ interface MapViewProps {
   locations?: Location[];
   selectedCategory?: string | null;
   onLocationSelect?: (location: Location | null) => void;
-  mode: "map" | "itinerary";
   selectedLoc?: Location | null;
   onDiscoverySelected?: (loc: Location) => void;
   cityName: string;
@@ -174,6 +184,18 @@ export function MapView({
   const [mapCenter, setMapCenter] = useState<[number, number]>(initialCenter);
   const [mapBounds, setMapBounds] = useState<L.LatLngBounds | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  // Superseded discovery/route requests are aborted so a slow earlier response
+  // can never overwrite a newer one.
+  const discoveryAbortRef = useRef<AbortController | null>(null);
+  const routeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      discoveryAbortRef.current?.abort();
+      routeAbortRef.current?.abort();
+    },
+    []
+  );
 
   const mapTarget = useMemo(() => {
     if (externalSelectedLoc) {
@@ -230,43 +252,54 @@ export function MapView({
 
   const fetchAreaDiscoveries = async () => {
     if (!mapBounds) return;
+
+    discoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    discoveryAbortRef.current = controller;
+
     setIsDiscovering(true);
     setShowSearchArea(false);
     try {
-      const { west, south, east, north } = {
-        west: mapBounds.getWest(),
-        south: mapBounds.getSouth(),
-        east: mapBounds.getEast(),
-        north: mapBounds.getNorth(),
-      };
+      const category = (selectedCategory as CategoryType | null) ?? "popular";
       const query = selectedCategory
         ? `${CATEGORIES.find(c => c.id === selectedCategory)?.name || selectedCategory} in ${cityName}`
-        : "tourism";
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&bounded=1&viewbox=${west},${north},${east},${south}&limit=15`
+        : `tourism in ${cityName}`;
+
+      const newLocs = await searchExternalPlaces(
+        {
+          query,
+          limit: 15,
+          viewbox: [
+            mapBounds.getWest(),
+            mapBounds.getNorth(),
+            mapBounds.getEast(),
+            mapBounds.getSouth(),
+          ],
+          signal: controller.signal,
+        },
+        category
       );
-      const data = await res.json();
-      const newLocs: Location[] = data.map((r: any) => ({
-        id: `ext-${r.place_id}`,
-        name: r.display_name.split(",")[0],
-        description: r.display_name,
-        shortDescription: r.type?.replace(/_/g, " "),
-        category: "popular",
-        cityId: "extern",
-        latitude: parseFloat(r.lat),
-        longitude: parseFloat(r.lon),
-        imageUrl: null,
-        gallery: [],
-        rating: 4.0,
-        address: r.display_name,
-        tags: [r.type, r.class],
-      }));
+
       setDiscoveries(newLocs);
-      toast({ title: "Area Scouted", description: `Uncovered ${newLocs.length} nearby treasures.` });
+      toast({
+        title: newLocs.length ? "Area Scouted" : "Nothing New Here",
+        description: newLocs.length
+          ? `Uncovered ${newLocs.length} nearby treasures.`
+          : "No additional places surfaced here. Try panning or zooming out.",
+      });
     } catch (e) {
+      if (isAbortError(e)) return;
       console.error("Discovery error:", e);
+      toast({
+        title: "Scouting Failed",
+        description: "The discovery service is unreachable right now. Please try again.",
+        variant: "destructive",
+      });
     } finally {
-      setIsDiscovering(false);
+      if (discoveryAbortRef.current === controller) {
+        discoveryAbortRef.current = null;
+        setIsDiscovering(false);
+      }
     }
   };
 
@@ -287,22 +320,40 @@ export function MapView({
       setRouteInfo(null);
       return;
     }
+    routeAbortRef.current?.abort();
+    const controller = new AbortController();
+    routeAbortRef.current = controller;
+
     try {
-      const query = points.map(p => `${p[1]},${p[0]}`).join(";");
+      // OSRM caps a request at 100 waypoints; very long plans are trimmed.
+      const query = points.slice(0, 100).map(p => `${p[1]},${p[0]}`).join(";");
       const res = await fetch(
-        `https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`
+        `https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`,
+        { signal: controller.signal }
       );
+      if (!res.ok) throw new Error(`Routing failed (${res.status})`);
+
       const json = await res.json();
-      if (json.routes?.[0]) {
-        const route = json.routes[0];
-        setActiveRoute(route.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]] as [number, number]));
-        setRouteInfo({
-          distance: (route.distance / 1000).toFixed(1) + " km",
-          duration: Math.round(route.duration / 60) + " min",
-        });
+      const route = json?.routes?.[0];
+      if (!route?.geometry?.coordinates) {
+        setActiveRoute([]);
+        setRouteInfo(null);
+        return;
       }
+
+      setActiveRoute(
+        route.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]] as [number, number])
+      );
+      setRouteInfo({
+        distance: (route.distance / 1000).toFixed(1) + " km",
+        duration: Math.round(route.duration / 60) + " min",
+      });
     } catch (e) {
+      if (isAbortError(e)) return;
       console.error("Routing error:", e);
+      // Never leave a stale polyline behind when routing fails.
+      setActiveRoute([]);
+      setRouteInfo(null);
     }
   }, []);
 
@@ -333,8 +384,14 @@ export function MapView({
 
   const handleLocate = () => {
     if (!userLocation) {
-      toast({ title: "Celestial Syncing...", description: "Aligning your coordinates with the stars..." });
+      toast({
+        title: "Locating You",
+        description: "Waiting for a GPS fix - allow location access if prompted.",
+      });
+      return;
     }
+    // The button previously only raised a toast; now it recentres the map.
+    mapRef.current?.flyTo(userLocation, 16, { duration: 1.2 });
   };
 
   const startNavigation = (lat: number, lng: number) => {
@@ -376,7 +433,7 @@ export function MapView({
                   />
                 ) : (
                   <div className="w-full h-full bg-gradient-to-br from-secondary via-primary to-foreground flex items-center justify-center">
-                    <span className="font-serif text-7xl italic text-white/20">{externalSelectedLoc.name[0]}</span>
+                    <span className="font-serif text-7xl italic text-white/20">{initialOf(externalSelectedLoc.name)}</span>
                   </div>
                 )}
                 {/* Top gradient */}
@@ -385,6 +442,7 @@ export function MapView({
                 {/* Close Button */}
                 <button
                   onClick={() => onLocationSelect?.(null)}
+                  aria-label="Close place details"
                   className="absolute top-4 right-4 w-10 h-10 rounded-full flex items-center justify-center border border-white/30 transition-all active:scale-90"
                   style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(12px)" }}
                 >
@@ -392,7 +450,7 @@ export function MapView({
                 </button>
 
                 {/* Category pill */}
-                {!externalSelectedLoc.id.toString().startsWith("ext-") && (
+                {!isExternalLocation(externalSelectedLoc) && (
                   <div
                     className="absolute top-4 left-4 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-[0.15em] text-white border border-white/20"
                     style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(12px)" }}
@@ -430,7 +488,7 @@ export function MapView({
                       <span className="text-[10px] font-black text-secondary">{(externalSelectedLoc as any).entryFee}</span>
                     </div>
                   )}
-                  {externalSelectedLoc.id.toString().startsWith("ext-") && (
+                  {isExternalLocation(externalSelectedLoc) && (
                     <div className="flex items-center gap-1.5 bg-secondary/10 text-secondary px-3 py-1 rounded-full text-[9px] font-black tracking-widest uppercase">
                       <Globe className="w-3 h-3" /> External Discovery
                     </div>
@@ -551,6 +609,7 @@ export function MapView({
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
           onClick={handleLocate}
+          aria-label="Centre the map on my location"
           className="bg-[#FDFBF7]/90 backdrop-blur-xl rounded-[1.5rem] p-5 shadow-luxury border-2 border-primary/10 transition-all group pointer-events-auto"
         >
           <Locate className={`w-7 h-7 ${userLocation ? "text-primary" : "text-muted-foreground/40"} transition-colors`} />
@@ -559,6 +618,7 @@ export function MapView({
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
           onClick={() => navigate("/itinerary")}
+          aria-label="Open my itinerary"
           className="bg-[#FDFBF7]/90 backdrop-blur-xl rounded-[1.5rem] p-5 shadow-luxury border-2 border-primary/10 transition-all group pointer-events-auto"
         >
           <BookOpen className="w-7 h-7 text-secondary transition-colors" />
@@ -601,8 +661,14 @@ export function MapView({
           className="heritage-tiles"
         />
         <ChangeView center={mapTarget.center} zoom={mapTarget.zoom} force={!!externalSelectedLoc} />
-        {activeRoute.length > 0 && <FitBounds positions={activeRoute} />}
-        {displayPositions.length > 0 && !externalSelectedLoc && <FitBounds positions={displayPositions} />}
+        {/* Only one bounds-fitter may run at a time or they fight each other. */}
+        {activeRoute.length > 0 ? (
+          <FitBounds positions={activeRoute} />
+        ) : (
+          displayPositions.length > 0 && !externalSelectedLoc && (
+            <FitBounds positions={displayPositions} />
+          )
+        )}
 
         {/* User Location */}
         {userLocation && (
@@ -626,7 +692,7 @@ export function MapView({
               position={[loc.latitude, loc.longitude]}
               eventHandlers={{ click: () => onLocationSelect?.(loc) }}
               icon={
-                loc.id.toString().startsWith("ext-")
+                isExternalLocation(loc)
                   ? createGlobalDiscoveryMarker(loc, externalSelectedLoc?.id === loc.id)
                   : createCustomMarker(loc, externalSelectedLoc?.id === loc.id)
               }
@@ -638,7 +704,7 @@ export function MapView({
           <Marker
             position={[externalSelectedLoc.latitude, externalSelectedLoc.longitude]}
             icon={
-              externalSelectedLoc.id.toString().startsWith("ext-")
+              isExternalLocation(externalSelectedLoc)
                 ? createGlobalDiscoveryMarker(externalSelectedLoc, true)
                 : createCustomMarker(externalSelectedLoc, true)
             }
